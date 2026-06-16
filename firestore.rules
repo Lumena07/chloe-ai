@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    // Collection: users
+    // Fields: uid, email, displayName, targetLanguage, nativeLanguage, learningGoal, level, streak, lastActive, onboardingComplete, assessmentComplete
+    
+    // Collection: users/{userId}/vocabulary
+    // Fields: userId, word, language, mastery, nextReview, reviewCount, lastCorrect
+    
+    // Collection: users/{userId}/lessons
+    // Fields: userId, timestamp, type, duration, score, topicsCovered, wordsLearned
+    
+    // Collection: users/{userId}/progress
+    // Fields: userId, vocabularyCount, grammarMastery, speakingAccuracy, listeningPerformance, lastWeeklyCheck
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return data.uid is string &&
+             data.email is string &&
+             data.targetLanguage is string &&
+             data.nativeLanguage is string &&
+             data.learningGoal in ['academic', 'travel', 'business', 'exam'];
+    }
+
+    function isValidVocabulary(data) {
+      return data.userId is string &&
+             data.word is string &&
+             data.language is string;
+    }
+
+    function isValidLesson(data) {
+      return data.userId is string &&
+             data.timestamp is string &&
+             data.type in ['lesson', 'assessment', 'conversation'];
+    }
+
+    function isValidFlashcard(data) {
+      return data.userId is string &&
+             data.word is string &&
+             data.meaning is string &&
+             data.language is string;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      
+      match /vocabulary/{vocabId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidVocabulary(request.resource.data);
+        allow update: if isOwner(userId) && isValidVocabulary(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+      
+      match /lessons/{lessonId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidLesson(request.resource.data);
+      }
+
+      match /flashcards/{cardId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidFlashcard(request.resource.data);
+        allow update: if isOwner(userId) && isValidFlashcard(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+      
+      match /progress/{docId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId);
+      }
+    }
+  }
+}

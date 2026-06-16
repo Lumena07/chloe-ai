@@ -1,0 +1,5 @@
+{
+  "name": "Chloe: AI Language Teacher",
+  "description": "A professional AI language agent that provides personalized, adaptive language learning through conversation, assessment, and structured lessons.",
+  "requestFramePermissions": ["microphone"]
+}

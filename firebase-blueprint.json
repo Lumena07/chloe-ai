@@ -1,0 +1,85 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Stores user preferences, learning goals, and overall progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "targetLanguage": { "type": "string" },
+        "nativeLanguage": { "type": "string" },
+        "learningGoal": { "type": "string", "enum": ["academic", "travel", "business", "exam"] },
+        "level": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1"] },
+        "streak": { "type": "integer" },
+        "lastActive": { "type": "string", "format": "date-time" },
+        "onboardingComplete": { "type": "boolean" },
+        "assessmentComplete": { "type": "boolean" }
+      },
+      "required": ["uid", "email", "targetLanguage", "nativeLanguage", "learningGoal"]
+    },
+    "Vocabulary": {
+      "title": "Vocabulary Tracking",
+      "description": "Tracks words learned by the user and their spaced repetition status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "word": { "type": "string" },
+        "language": { "type": "string" },
+        "mastery": { "type": "integer" },
+        "nextReview": { "type": "string", "format": "date-time" },
+        "reviewCount": { "type": "integer" },
+        "lastCorrect": { "type": "boolean" }
+      },
+      "required": ["userId", "word", "language"]
+    },
+    "Lesson": {
+      "title": "Lesson Session",
+      "description": "Stores details of a completed or active learning session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["lesson", "assessment", "conversation"] },
+        "duration": { "type": "integer" },
+        "score": { "type": "integer" },
+        "topicsCovered": { "type": "array", "items": { "type": "string" } },
+        "wordsLearned": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["userId", "timestamp", "type"]
+    },
+    "Progress": {
+      "title": "Learning Progress",
+      "description": "Aggregated analytics for user progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vocabularyCount": { "type": "integer" },
+        "grammarMastery": { "type": "integer" },
+        "speakingAccuracy": { "type": "integer" },
+        "listeningPerformance": { "type": "integer" },
+        "lastWeeklyCheck": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile document"
+    },
+    "/users/{userId}/vocabulary/{vocabId}": {
+      "schema": "Vocabulary",
+      "description": "User's vocabulary list"
+    },
+    "/users/{userId}/lessons/{lessonId}": {
+      "schema": "Lesson",
+      "description": "User's lesson history"
+    },
+    "/users/{userId}/progress/stats": {
+      "schema": "Progress",
+      "description": "User's aggregated progress stats"
+    }
+  }
+}
