@@ -480,12 +480,12 @@ function AssessmentView({ profile, onComplete }: { profile: UserProfile, onCompl
   const current = questions[currentIndex];
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 sm:space-y-12 py-6 sm:py-12">
+    <SelectionSaver profile={profile} className="max-w-2xl mx-auto space-y-8 sm:space-y-12 py-6 sm:py-12">
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span className="text-indigo-600 font-bold text-sm uppercase tracking-widest">Question {currentIndex + 1} of {questions.length}</span>
           <div className="w-full sm:w-48 h-2 bg-gray-100 rounded-full overflow-hidden">
-            <motion.div 
+            <motion.div
               className="h-full bg-indigo-600"
               initial={{ width: 0 }}
               animate={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
@@ -493,20 +493,21 @@ function AssessmentView({ profile, onComplete }: { profile: UserProfile, onCompl
           </div>
         </div>
         <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight">{current.question}</h2>
+        <p className="text-xs text-gray-400">Tip: highlight any characters to save them to Notes &amp; Flashcards.</p>
       </div>
 
       <div className="grid gap-3 sm:gap-4">
         {current.options?.map(opt => (
           <button
             key={opt}
-            onClick={() => handleAnswer(opt)}
+            onClick={() => { if (hasActiveSelection()) return; handleAnswer(opt); }}
             className="p-4 sm:p-6 rounded-xl sm:rounded-2xl border-2 border-black/5 text-left hover:border-indigo-600 hover:bg-indigo-50 transition-all font-medium text-base sm:text-lg min-h-[48px] touch-manipulation"
           >
             {opt}
           </button>
         ))}
       </div>
-    </div>
+    </SelectionSaver>
   );
 }
 
@@ -666,7 +667,7 @@ function LessonView({ profile, onComplete }: { profile: UserProfile, onComplete:
   if (!lesson) return null;
 
   return (
-    <div className="max-w-3xl mx-auto py-6 sm:py-12">
+    <SelectionSaver profile={profile} className="max-w-3xl mx-auto py-6 sm:py-12">
       <AnimatePresence mode="wait">
         {step === 'intro' && (
           <motion.div 
@@ -768,6 +769,7 @@ function LessonView({ profile, onComplete }: { profile: UserProfile, onComplete:
                   <button
                     key={opt}
                     onClick={async () => {
+                      if (hasActiveSelection()) return;
                       const f = await getFeedback(opt, lesson.exercises[exerciseIndex].correctAnswer, profile.targetLanguage);
                       setFeedback(f);
                     }}
@@ -878,7 +880,7 @@ function LessonView({ profile, onComplete }: { profile: UserProfile, onComplete:
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
+    </SelectionSaver>
   );
 }
 
@@ -1018,6 +1020,104 @@ function BackHeader({ title, onBack }: { title: string, onBack: () => void }) {
       <h2 className="text-lg sm:text-2xl font-bold">{title}</h2>
       <div className="w-10" />
     </header>
+  );
+}
+
+/** True when the user currently has text selected (used to avoid firing
+ *  answer-button clicks while they are highlighting characters to save). */
+export function hasActiveSelection(): boolean {
+  return !!window.getSelection()?.toString().trim();
+}
+
+/**
+ * Wrap any region of text so the learner can highlight characters and save
+ * them straight to Notes + Flashcards. On selection a small "Save" bubble
+ * appears; tapping it looks up the pinyin and meaning and creates a card,
+ * using the surrounding sentence as the example.
+ */
+function SelectionSaver({ profile, children, className }: { profile: UserProfile, children: React.ReactNode, className?: string }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState<{ text: string; context: string; x: number; y: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+
+  const captureSelection = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) { setSel(null); return; }
+    const text = selection.toString().trim();
+    const anchor = selection.anchorNode;
+    if (!text || !containerRef.current || !anchor || !containerRef.current.contains(anchor)) {
+      setSel(null);
+      return;
+    }
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const context = anchor.parentElement?.textContent?.trim() || '';
+    setSel({
+      text,
+      context: context && context !== text ? context : '',
+      x: rect.left + rect.width / 2,
+      y: rect.top,
+    });
+  };
+
+  const save = async () => {
+    if (!sel) return;
+    setSaving(true);
+    try {
+      const analysis = await analyzeText(sel.text, profile.targetLanguage, profile.nativeLanguage);
+      const meaning = analysis.translation?.trim()
+        || analysis.tokens.map((t) => t.meaning).filter(Boolean).join(', ')
+        || sel.text;
+      await createFlashcard(
+        profile.uid,
+        { word: sel.text, pinyin: analysis.pinyin, meaning },
+        profile.targetLanguage,
+        sel.context || undefined
+      );
+      setToast({ text: `Saved “${sel.text}” to Notes & Flashcards`, ok: true });
+    } catch (err) {
+      console.error('Highlight save error:', err);
+      setToast({ text: "Couldn't save that — try again.", ok: false });
+    } finally {
+      setSaving(false);
+      setSel(null);
+      window.getSelection()?.removeAllRanges();
+      setTimeout(() => setToast(null), 2600);
+    }
+  };
+
+  return (
+    <div ref={containerRef} onMouseUp={captureSelection} onTouchEnd={captureSelection} className={className}>
+      {children}
+
+      {sel && (
+        <button
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={save}
+          style={{ position: 'fixed', left: sel.x, top: sel.y - 10, transform: 'translate(-50%, -100%)', zIndex: 60 }}
+          className="px-3 py-2 bg-indigo-600 text-white rounded-full text-sm font-bold shadow-xl shadow-indigo-300 flex items-center gap-1.5 whitespace-nowrap touch-manipulation animate-in"
+        >
+          {saving ? (
+            <><motion.span animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }} className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" /> Saving…</>
+          ) : (
+            <><Plus className="w-4 h-4" /> Save “{sel.text.length > 8 ? sel.text.slice(0, 8) + '…' : sel.text}”</>
+          )}
+        </button>
+      )}
+
+      {toast && (
+        <div
+          style={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 70 }}
+          className={cn(
+            'px-4 py-3 rounded-2xl text-sm font-semibold shadow-2xl flex items-center gap-2',
+            toast.ok ? 'bg-green-600 text-white' : 'bg-rose-600 text-white'
+          )}
+        >
+          {toast.ok ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+          {toast.text}
+        </div>
+      )}
+    </div>
   );
 }
 
